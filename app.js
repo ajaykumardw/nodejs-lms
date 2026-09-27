@@ -19,7 +19,7 @@ const userRouter = require('./route/user')
 const scheduleNotificationCommand = require('./command/ScheduleNotification')
 
 // Workers
-require('./worker/reportWorker')
+// require('./worker/reportWorker')
 
 const app = express()
 
