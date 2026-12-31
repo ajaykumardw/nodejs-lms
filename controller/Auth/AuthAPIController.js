@@ -15,6 +15,10 @@ const expireTime = Number(process.env.token_expire_time)
 
 exports.postAPILogIn = async (req, res, next) => {
   try {
+
+    console.log("Hi");
+    
+
     if (!validate(req, res)) return
 
     let company_logo = ''
@@ -31,8 +35,6 @@ exports.postAPILogIn = async (req, res, next) => {
       user = await User.findOne({
         email_hash: hash(normalizedEmail)
       })
-
-      console.log("Data", normalizeEmail, has(normalizeEmail), email)
 
     }
 
