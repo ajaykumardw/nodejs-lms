@@ -154,6 +154,58 @@ const appConfigSchema = new mongoose.Schema(
           required: true
         }
       }
+    ],
+    leadership_data: [
+      {
+        title: {
+          type: String,
+          required: true,
+          maxlength: 255
+        },
+        label_data: [
+          {
+            label: {
+              type: String,
+              required: true,
+              maxlength: 255
+            },
+            value: {
+              type: String,
+              required: true,
+              maxlength: 255
+            }
+          }
+        ]
+      }
+    ],
+    badge_data: [
+      {
+        title: {
+          type: String,
+          required: true,
+          maxlength: 255
+        },
+        winner: {
+          type: String,
+          required: true,
+          maxlength: 5000
+        },
+        description: {
+          type: String,
+          required: true,
+          maxlength: 5000
+        },
+        logo_url: {
+          type: String,
+          required: true,
+          maxlength: 1000
+        },
+        criteria: {
+          type: String,
+          required: true,
+          maxlength: 5000
+        }
+      }
     ]
   },
   {

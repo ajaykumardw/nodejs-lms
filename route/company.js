@@ -1,4 +1,5 @@
 const express = require('express')
+
 const router = express.Router()
 const isAuth = require('../middleware/is-auth')
 const languageController = require('../controller/Company/LanguageController')
@@ -28,6 +29,8 @@ const exportCenterController = require('../controller/Company/ExportCenterAPICon
 const scheduleNotificationController = require('../controller/Company/ScheduleNotificationController')
 const dashboardController = require('../controller/Company/DashboardAPIController')
 const userProfileController = require('../controller/Company/UserProfileController')
+const leaderboardAPIController = require('../controller/Company/LeaderboardAPIController')
+const ILTAPIController = require("../controller/Company/ILTAPIController")
 
 const createUpload = require('../util/upload')
 
@@ -72,6 +75,25 @@ const activityUpload = createUpload(
   'activity',
   2000
 )
+
+const attachmentUpload = createUpload(
+  [
+    "image/jpeg",
+    "image/png",
+    "image/gif",
+    "image/webp",
+    "image/svg+xml",
+    "application/pdf",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.ms-powerpoint",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+  ],
+  "attachment",
+  2000
+);
 
 const { uploadField: certificateUploads } = certificateUpload(
   ['image/jpeg', 'image/png', 'image/jpg', 'image/svg+xml'],
@@ -609,5 +631,67 @@ router.post(
   isAuth,
   certificateController.postCertificateSettingAPI
 )
+
+//This route is for leaderboard data
+router.get(
+  '/leaderboard/data',
+  isAuth,
+  leaderboardAPIController.getLeaderboardDataAPI
+)
+
+router.post(
+  '/leaderboard/config',
+  isAuth,
+  leaderboardAPIController.postLeaderboardConfigAPI
+)
+
+//This route is for contest & badges
+router.get(
+  '/contest/badge',
+  isAuth,
+  leaderboardAPIController?.getContestBadgeDataControllerAPI
+)
+
+router.get(
+  '/contest/badges/create',
+  isAuth,
+  leaderboardAPIController.getContestBadgeCreateDataAPI
+)
+
+router.post(
+  '/contest/badge/create',
+  isAuth,
+  leaderboardAPIController?.postContestBadgeControllerAPI
+)
+
+router.get(
+  '/contest/badge/edit/:id',
+  isAuth,
+  leaderboardAPIController?.getContestBadgeEditController
+)
+
+router.put(
+  '/contest/badge/update/:id',
+  isAuth,
+  leaderboardAPIController?.putContestBadgeController
+)
+
+router.delete(
+  '/contest/badge/delete/:id',
+  isAuth,
+  leaderboardAPIController?.deleteContestBadgeController
+)
+
+
+//This is for ILT
+router.get("/ILT/data/:moduleId", isAuth, ILTAPIController.getILTAPIController)
+router.post("/ILT/reminder/save/data/:moduleId", isAuth, ILTAPIController.postILTReminderController)
+router.post("/ILT/module/setting/data/:moduleId", isAuth, ILTAPIController.postILTModuleSettingAPIController)
+
+// This is the route for batch creation
+router.post("/ILT/batch/:moduleId", isAuth, ...attachmentUpload.middleware("attachment"), ILTAPIController.postILTBatchAPIController)
+router.put("/ILT/batch/:batchId", isAuth, ...attachmentUpload.middleware("attachment"), ILTAPIController.putILTBatchAPIController)
+router.post("/ILT/batch/data/upload/:moduleId", isAuth, ILTAPIController.postILTBatchUploadAPIController);
+router.post("/ILT/engage/activity/create/:type/:moduleId/:moduleTypeId", isAuth, ILTAPIController.postILTActivityAPIController)
 
 module.exports = router

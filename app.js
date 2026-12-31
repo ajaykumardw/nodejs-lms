@@ -3,23 +3,30 @@ const express = require('express')
 const mongoose = require('mongoose')
 const flash = require('connect-flash')
 const cors = require('cors')
+const User = require('./model/User')
 const path = require('path')
 const fs = require('fs')
 
 const AppConfig = require('./model/AppConfig')
 require('dotenv').config()
 
+const dns = require('dns')
+
+dns.setServers(['8.8.8.8', '1.1.1.1'])
+
 // Routes
 const authRoute = require('./route/auth')
 const adminRoute = require('./route/admin')
 const companyRouter = require('./route/company')
 const userRouter = require('./route/user')
+const AssignPoint = require('./command/AssignContestBadge')
 
 // Commands
 const scheduleNotificationCommand = require('./command/ScheduleNotification')
 
 // Workers
 // require('./worker/reportWorker')
+// require("./worker/scormWorker")
 
 const app = express()
 
@@ -160,6 +167,20 @@ cron.schedule(
   async () => {
     try {
       await scheduleNotificationCommand()
+    } catch (err) {
+      console.error('Cron error:', err)
+    }
+  },
+  {
+    timezone: 'Asia/Kolkata'
+  }
+)
+
+cron.schedule(
+  '*/20 * * * *',
+  async () => {
+    try {
+      await AssignPoint()
     } catch (err) {
       console.error('Cron error:', err)
     }

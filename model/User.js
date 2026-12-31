@@ -1,4 +1,7 @@
 const mongoose = require('mongoose')
+
+const mongooseLeanVirtuals = require('mongoose-lean-virtuals')
+
 const { Schema, Types } = mongoose
 const {
   encrypt,
@@ -89,13 +92,24 @@ const userSchema = new Schema({
   },
   address: {
     type: String,
-    maxlength: 4000
+    maxlength: 4000,
+    required: false
   },
   pincode: {
     type: String,
-    required: false,
-    minlength: 6,
-    maxlength: 10
+    default: '',
+    validate: {
+      validator: function (value) {
+        // Empty value is allowed
+        if (!value || value.trim() === '') {
+          return true
+        }
+
+        // If provided, must be at least 6 characters
+        return value.trim().length >= 6
+      },
+      message: 'Pincode must be at least 6 characters long'
+    }
   },
   package_id: {
     type: mongoose.Schema.Types.ObjectId,
@@ -171,22 +185,32 @@ const userSchema = new Schema({
   designation_id: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'designations',
+    required: false,
     set: v => (v === '' ? undefined : v)
   },
   department_id: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'departments',
+    required: false,
     set: v => (v === '' ? undefined : v)
   },
   region_id: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'regions',
+    required: false,
     set: v => (v === '' ? undefined : v)
   },
   zone_id: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'zones',
+    required: false,
     set: v => (v === '' ? undefined : v)
+  },
+  reporting_manager_id: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'users',
+    required: false,
+    default: null
   },
   dob: {
     type: Date,
@@ -215,10 +239,13 @@ const userSchema = new Schema({
   participation_type_id: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'participation_types',
+    required: false,
     set: v => (v === '' ? undefined : v)
   },
   codes: [UserCodeSchema] // Array of codes
 })
+
+userSchema.plugin(mongooseLeanVirtuals)
 
 userSchema.virtual('emp_id').get(function () {
   const activeCodeObj = (this.codes || []).find(code => code.type === 'active')

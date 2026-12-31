@@ -15,117 +15,135 @@
 // const BASE_PATH = path.resolve(process.cwd(), 'public', 'activity')
 // const MongoURL = process.env.MONGODB_URL
 
-// async function startWorker () {
-//   try {
-//     await mongoose.connect(MongoURL)
+console.log("Mongo url", MongoURL);
 
-//     console.log('✅ MongoDB connected')
-//     console.log('Worker')
 
-//     const worker = new Worker(
-//       'scorm-extract',
-//       async job => {
-//         console.log('SCORM worker started')
+async function startWorker() {
+    try {
+        await mongoose.connect(MongoURL)
 
-//         const { activityId, fileName, folderName } = job.data
+        console.log('MongoDB connected')
+        console.log('Worker')
 
-//         console.log('Job received:', job.data)
+        const worker = new Worker(
+            'scorm-extract',
+            async job => {
 
-//         const zipFilePath = path.join(BASE_PATH, fileName)
-//         const extractPath = path.join(BASE_PATH, folderName)
+                const {
+                    activityId,
+                    fileName,
+                    folderName
+                } = job.data
 
-//         try {
-//           await Activity.findByIdAndUpdate(activityId, {
-//             $set: { 'scorm_data.scorm_status': 'processing' }
-//           })
+                const zipFilePath = path.join(BASE_PATH, fileName)
+                const extractPath = path.join(BASE_PATH, folderName)
 
-//           await fs.promises.mkdir(extractPath, { recursive: true })
+                try {
 
-//           const zip = await unzipper.Open.file(zipFilePath)
+                    await Activity.findByIdAndUpdate(activityId, {
+                        $set: {
+                            'scorm_data.scorm_status': 'processing'
+                        }
+                    })
 
-//           for (const entry of zip.files) {
-//             const fullPath = path.join(extractPath, entry.path)
-//             const normalized = path.normalize(fullPath)
+                    await fs.promises.mkdir(extractPath, {
+                        recursive: true
+                    })
 
-//             if (!normalized.startsWith(extractPath)) {
-//               throw new Error('Invalid ZIP structure')
-//             }
+                    const zip = await unzipper.Open.file(zipFilePath)
 
-//             if (entry.type === 'Directory') {
-//               await fs.promises.mkdir(fullPath, { recursive: true })
-//               continue
-//             }
+                    for (const entry of zip.files) {
+                        const fullPath = path.join(extractPath, entry.path)
+                        const normalized = path.normalize(fullPath)
 
-//             await fs.promises.mkdir(path.dirname(fullPath), {
-//               recursive: true
-//             })
+                        if (!normalized.startsWith(extractPath)) {
+                            throw new Error('Invalid ZIP structure')
+                        }
 
-//             await new Promise((resolve, reject) => {
-//               entry
-//                 .stream()
-//                 .pipe(fs.createWriteStream(fullPath))
-//                 .on('finish', resolve)
-//                 .on('error', reject)
-//             })
-//           }
+                        if (entry.type === 'Directory') {
+                            await fs.promises.mkdir(fullPath, {
+                                recursive: true
+                            })
+                            continue
+                        }
 
-//           const manifestPath = findManifest(extractPath)
+                        await fs.promises.mkdir(path.dirname(fullPath), {
+                            recursive: true
+                        })
 
-//           if (!manifestPath) {
-//             throw new Error('imsmanifest.xml missing')
-//           }
+                        await new Promise((resolve, reject) => {
+                            entry
+                                .stream()
+                                .pipe(fs.createWriteStream(fullPath))
+                                .on('finish', resolve)
+                                .on('error', reject)
+                        })
+                    }
 
-//           const xml = await fs.promises.readFile(manifestPath, 'utf8')
+                    const manifestPath = findManifest(extractPath)
 
-//           if (!xml.includes('<manifest')) {
-//             throw new Error('Invalid SCORM manifest')
-//           }
+                    if (!manifestPath) {
+                        throw new Error('imsmanifest.xml missing')
+                    }
 
-//           await fs.promises.unlink(zipFilePath)
+                    const xml = await fs.promises.readFile(manifestPath, 'utf8')
 
-//           await Activity.findByIdAndUpdate(activityId, {
-//             $set: { 'scorm_data.scorm_status': 'completed' }
-//           })
+                    if (!xml.includes('<manifest')) {
+                        throw new Error('Invalid SCORM manifest')
+                    }
 
-//           console.log('✅ SCORM extraction completed')
-//         } catch (err) {
-//           console.error(err)
+                    await fs.promises.unlink(zipFilePath)
 
-//           await Activity.findByIdAndUpdate(activityId, {
-//             $set: { 'scorm_data.scorm_status': 'failed' }
-//           })
-//         }
-//       },
-//       { connection }
-//     )
+                    await Activity.findByIdAndUpdate(activityId, {
+                        $set: {
+                            'scorm_data.scorm_status': 'completed'
+                        }
+                    })
 
-//     worker.on('completed', job => {
-//       console.log('✅ Completed:', job.id)
-//     })
+                    console.log('SCORM extraction completed')
+                } catch (err) {
+                    console.error(err)
 
-//     worker.on('failed', (job, err) => {
-//       console.log('❌ Failed:', job?.id, err)
-//     })
-//   } catch (err) {
-//     console.error('❌ Worker startup failed', err)
-//   }
-// }
+                    await Activity.findByIdAndUpdate(activityId, {
+                        $set: {
+                            'scorm_data.scorm_status': 'failed'
+                        }
+                    })
+                }
+            }, {
+                connection
+            }
+        )
+
+        worker.on('completed', job => {
+            console.log('Completed:', job.id)
+        })
+
+        worker.on('failed', (job, err) => {
+            console.log('Failed:', job?.id, err)
+        })
+    } catch (err) {
+        console.error('Worker startup failed', err)
+    }
+}
 
 // startWorker()
 
-// function findManifest (dir) {
-//   const entries = fs.readdirSync(dir, { withFileTypes: true })
+function findManifest(dir) {
+    const entries = fs.readdirSync(dir, {
+        withFileTypes: true
+    })
 
-//   for (const e of entries) {
-//     const full = path.join(dir, e.name)
+    for (const e of entries) {
+        const full = path.join(dir, e.name)
 
-//     if (e.isDirectory()) {
-//       const res = findManifest(full)
-//       if (res) return res
-//     } else if (e.name.toLowerCase() === 'imsmanifest.xml') {
-//       return full
-//     }
-//   }
+        if (e.isDirectory()) {
+            const res = findManifest(full)
+            if (res) return res
+        } else if (e.name.toLowerCase() === 'imsmanifest.xml') {
+            return full
+        }
+    }
 
-//   return null
-// }
+    return null
+}
