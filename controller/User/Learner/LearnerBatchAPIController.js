@@ -16,7 +16,7 @@ exports.getMyBatches = async (req, res, next) => {
 
         const enrollments = await BatchLearner.find({
             learner_id: learnerId,
-            status: { $in: ["confirmed", "nominated"] },
+            status: "confirmed",
         })
             .populate("batch_id")
             .lean();
@@ -79,17 +79,38 @@ exports.getBatchSessions = async (req, res, next) => {
         const { batchId } = req.params;
         const learnerId = req.userId;
 
-        const batch = await Batch.findById(batchId).lean();
-        if (!batch) return errorResponse(res, "Batch not found", {}, 404);
+        const now = new Date();
 
-        const module = await Module.findById(batch?.module_id)
+        const batch = await Batch.findById(batchId).lean();
+
+        if (!batch) {
+            return errorResponse(res, "Batch not found", {}, 404);
+        }
+
+        const module = await Module.findById(batch?.module_id).lean();
         const contentFolderId = module?.content_folder_id;
 
-        const sessions = await BatchSession.find({ batch_id: batchId })
+        const sessions = await BatchSession.find({
+            batch_id: batchId,
+            status: { $ne: "completed" },
+        })
             .sort({ session_number: 1 })
             .lean();
 
-        const sessionIds = sessions.map((s) => s._id);
+        /**
+         * Only allow sessions whose session_date is today.
+         */
+        const availableSessions = sessions.filter((session) => {
+            const sessionDate = new Date(session.session_date);
+
+            return (
+                sessionDate.getFullYear() === now.getFullYear() &&
+                sessionDate.getMonth() === now.getMonth() &&
+                sessionDate.getDate() === now.getDate()
+            );
+        });
+
+        const sessionIds = availableSessions.map((s) => s._id);
 
         const attendanceRecords = await BatchSessionAttendance.find({
             session_id: { $in: sessionIds },
@@ -97,24 +118,67 @@ exports.getBatchSessions = async (req, res, next) => {
         }).lean();
 
         const attendanceMap = new Map(
-            attendanceRecords.map((a) => [String(a.session_id), a.status])
+            attendanceRecords.map((a) => [
+                String(a.session_id),
+                a.status,
+            ])
         );
 
-        const enrichedSessions = sessions.map((s) => ({
-            id: s._id,
-            sessionNumber: s.session_number,
-            date: s.session_date,
-            startTime: s.start_time,
-            endTime: s.end_time,
-            venue: s.venue,
-            status: s.status,
-            myAttendanceStatus: attendanceMap.get(String(s._id)) || "pending",
-        }));
+        const enrichedSessions = availableSessions.map((s) => {
+            const sessionDate = new Date(s.session_date);
 
-        return successResponse(res, "Sessions fetched successfully", {
-            batch: { id: batch._id, name: batch.name, status: batch.status, module_id: batch?.module_id, contentFolderId },
-            sessions: enrichedSessions,
+            const [startHour, startMinute] = s.start_time
+                .split(":")
+                .map(Number);
+
+            const [endHour, endMinute] = s.end_time
+                .split(":")
+                .map(Number);
+
+            const startDateTime = new Date(sessionDate);
+            startDateTime.setHours(startHour, startMinute, 0, 0);
+
+            const endDateTime = new Date(sessionDate);
+            endDateTime.setHours(endHour, endMinute, 59, 999);
+
+            const isPreAllowed = now < startDateTime;
+
+            const isMaterialAllowed = now >= startDateTime && now <= endDateTime;
+
+            const isPastAllowed = now > endDateTime;
+
+            return {
+                id: s._id,
+                sessionNumber: s.session_number,
+                date: s.session_date,
+                startTime: s.start_time,
+                endTime: s.end_time,
+                venue: s.venue,
+                status: s.status,
+
+                isPreAllowed,
+                isMaterialAllowed,
+                isPastAllowed,
+
+                myAttendanceStatus:
+                    attendanceMap.get(String(s._id)) || "pending",
+            };
         });
+
+        return successResponse(
+            res,
+            "Sessions fetched successfully",
+            {
+                batch: {
+                    id: batch._id,
+                    name: batch.name,
+                    status: batch.status,
+                    module_id: batch?.module_id,
+                    contentFolderId,
+                },
+                sessions: enrichedSessions,
+            }
+        );
     } catch (error) {
         next(error);
     }

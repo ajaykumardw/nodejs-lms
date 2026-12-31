@@ -1,16 +1,49 @@
 const mongoose = require("mongoose")
-
-const Activity = require("../../../model/Activity");
 const Batch = require("../../../model/Batch");
-const { resolveActivityDisplay } = require("../../../util/resolveActivityDisplay");
+const Activity = require("../../../model/Activity");
+const BatchSession = require("../../../model/BatchSession")
+const ActivityLog = require("../../../model/ActivityFolderReport");
 const { successResponse, errorResponse } = require("../../../util/response");
+const { resolveActivityDisplay } = require("../../../util/resolveActivityDisplay");
 
 exports.getMaterials = async (req, res, next) => {
     try {
-        const { batchId } = req.query;
+
+        const learnerId = mongoose.Types.ObjectId.createFromHexString(req.userId);
+        const { batchId, sessionId } = req.query;
 
         const batch = await Batch.findById(batchId).select("module_id").lean();
         if (!batch) return errorResponse(res, "Batch not found", {}, 404);
+
+        const now = new Date();
+
+        const session = await BatchSession.findOne({
+            _id: sessionId,
+            batch_id: batchId,
+            status: { $ne: "completed" },
+        })
+
+        const sessionDate = new Date(session.session_date);
+
+        const availableSessions = sessionDate.getFullYear() === now.getFullYear() && sessionDate.getMonth() === now.getMonth() && sessionDate.getDate() === now.getDate();
+
+        const [startHour, startMinute] = session?.start_time
+            .split(":")
+            .map(Number);
+
+        const [endHour, endMinute] = session?.end_time
+            .split(":")
+            .map(Number);
+
+        const startDateTime = new Date(sessionDate);
+        startDateTime.setHours(startHour, startMinute, 0, 0);
+
+        const endDateTime = new Date(sessionDate);
+        endDateTime.setHours(endHour, endMinute, 59, 999);
+
+        const isMaterialAllowed = now >= startDateTime && now <= endDateTime;
+
+        const isAllowed = session && availableSessions && isMaterialAllowed
 
         const activities = await Activity.aggregate([
             {
@@ -209,22 +242,35 @@ exports.getMaterials = async (req, res, next) => {
             }
         ])
 
-        const materials = activities.map((a) => {
+        const activityIds = activities.map((a) => a._id);
+
+        const myCompletedIds = await ActivityLog.distinct("activity_id", {
+            activity_id: { $in: activityIds },
+            batch_id: batchId,
+            session_id: sessionId,
+            user_id: learnerId,
+            is_completed: true,
+        });
+        const completedSet = new Set(myCompletedIds.map(String));
+
+        const items = activities.map((a) => {
             const { title, type } = resolveActivityDisplay(a);
             return {
-                _id: a._id,
+                id: a._id,
                 title,
-                type,
+                module_id: a?.module_id,
+                logs: a?.logs,
                 module_type_id: a.module_type_id,
                 document_data: a.document_data,
                 video_data: a.video_data,
                 scorm_data: a.scorm_data,
                 questions: a.questions,
-                file_url: a.document_data?.image_url || a.video_data?.video_url || a.scorm_data?.content_url,
+                type,
+                done: completedSet.has(String(a._id)),
             };
         });
 
-        return successResponse(res, "Materials fetched successfully", { materials });
+        return successResponse(res, "Materials fetched successfully", { items, isAllowed });
     } catch (error) {
         next(error);
     }

@@ -3,9 +3,15 @@ const ActivityFolderReport = require("../../../model/ActivityFolderReport")
 const ProgramSchedule = require("../../../model/ProgramSchedule")
 const ContentFolder = require("../../../model/ContentFolder")
 const Module = require("../../../model/Module")
+const Question = require('../../../model/Question')
+const QuizSetting = require("../../../model/QuizSetting")
 const Activity = require("../../../model/Activity")
+const QuizReport = require("../../../model/QuizResultReport")
+const UserSurvey = require("../../../model/UserSurveyReport")
 const User = require("../../../model/User")
 const { successResponse, errorResponse } = require("../../../util/response")
+
+const LearnerPoint = require('../../../util/earnPoints')
 
 function parseScormData(scormData) {
 
@@ -33,10 +39,22 @@ function parseScormData(scormData) {
     }
 }
 
+const fetchProgressStatus = percentage => {
+    const perComplete = Number(percentage)
+
+    if (perComplete === 0) {
+        return 1
+    } else if (perComplete === 100) {
+        return 3
+    } else {
+        return 2
+    }
+}
+
 exports.getFetchActivity = async (req, res, next) => {
     try {
 
-        const { activityId, moduleId, } = req.body
+        const { activityId, moduleId, batchId, sessionId } = req.body
 
         const userId = req?.userId
 
@@ -62,6 +80,8 @@ exports.getFetchActivity = async (req, res, next) => {
                     from: 'activity_logs',
                     let: {
                         userID: mongoose.Types.ObjectId.createFromHexString(userId),
+                        batch_id: mongoose.Types.ObjectId.createFromHexString(batchId),
+                        session_id: mongoose.Types.ObjectId.createFromHexString(sessionId),
                         activityId: '$_id'
                     },
                     pipeline: [
@@ -70,7 +90,9 @@ exports.getFetchActivity = async (req, res, next) => {
                                 $expr: {
                                     $and: [
                                         { $eq: ['$user_id', '$$userID'] },
-                                        { $eq: ['$activity_id', '$$activityId'] }
+                                        { $eq: ['$activity_id', '$$activityId'] },
+                                        { $eq: ['$batch_id', '$$batch_id'] },
+                                        { $eq: ['$session_id', '$$session_id'] }
                                     ]
                                 }
                             }
@@ -84,6 +106,8 @@ exports.getFetchActivity = async (req, res, next) => {
                     from: 'activity_logs',
                     let: {
                         userID: mongoose.Types.ObjectId.createFromHexString(userId),
+                        batch_id: mongoose.Types.ObjectId.createFromHexString(batchId),
+                        session_id: mongoose.Types.ObjectId.createFromHexString(sessionId),
                         activityId: '$_id'
                     },
                     pipeline: [
@@ -92,7 +116,9 @@ exports.getFetchActivity = async (req, res, next) => {
                                 $expr: {
                                     $and: [
                                         { $eq: ['$user_id', '$$userID'] },
-                                        { $eq: ['$activity_id', '$$activityId'] }
+                                        { $eq: ['$activity_id', '$$activityId'] },
+                                        { $eq: ['$batch_id', '$$batch_id'] },
+                                        { $eq: ['$session_id', '$$session_id'] }
                                     ]
                                 }
                             }
@@ -2479,15 +2505,8 @@ exports.postInsertReportController = async (req, res, next) => {
 
         let activityIds = []
 
-        const programSchedule = await ProgramSchedule.findOne({
-            module_id: moduleId
-        })
-
-        if (programSchedule) {
-            activityIds.push(...programSchedule.activity_id)
-        }
-
         const {
+            answers,
             currentPage,
             totalPages,
             viewedPages,
@@ -2501,6 +2520,14 @@ exports.postInsertReportController = async (req, res, next) => {
             batchId,
             sessionId,
         } = req.body
+
+        const programSchedule = await ProgramSchedule.findOne({
+            module_id: moduleId
+        })
+
+        if (programSchedule) {
+            activityIds.push(...programSchedule.activity_id)
+        }
 
         const is_pre_passed = await ActivityFolderReport.findOne({
             activity_id: activityId,
@@ -2847,10 +2874,12 @@ exports.postInsertReportController = async (req, res, next) => {
             perComplete =
                 totalVideoTime > 0 ? (roundedViewed / Number(totalVideoTime)) * 100 : 0
         } else if (moduleTypeId == '68886902954c4d9dc7a379bd') {
-            const quizData = Array.isArray(req.body) ? req.body : []
+            const quizData = Array.isArray(answers) ? answers : []
 
             await QuizReport.deleteMany({
                 user_id: userId,
+                batch_id: batchId,
+                session_id: sessionId,
                 activity_id: activityId,
                 log_id: activityReport._id,
                 module_id: moduleId
@@ -2869,8 +2898,7 @@ exports.postInsertReportController = async (req, res, next) => {
 
             const answered = filteredQuizData.length
 
-            perComplete =
-                questions.length > 0 ? (answered / questions.length) * 100 : 0
+            perComplete = questions.length > 0 ? (answered / questions.length) * 100 : 0
 
             const totalMark = quizData.reduce(
                 (sum, item) => sum + Number(item.mark),
@@ -2891,6 +2919,8 @@ exports.postInsertReportController = async (req, res, next) => {
 
             const formattedAttempts = quizData.map(a => ({
                 user_id: userId,
+                batch_id: batchId,
+                session_id: sessionId,
                 created_by: userId,
                 activity_id: activityId,
                 log_id: activityReport._id,
@@ -2909,9 +2939,7 @@ exports.postInsertReportController = async (req, res, next) => {
             }
         }
 
-        const isFinalCompleted = quizCompleted
-            ? isPassed
-            : Number(perComplete).toFixed(1) >= 100
+        const isFinalCompleted = quizCompleted ? isPassed : Number(perComplete).toFixed(1) >= 100
 
         const reportData = {
             user_id: userId,
@@ -2929,8 +2957,7 @@ exports.postInsertReportController = async (req, res, next) => {
             progress_status: fetchProgressStatus(perComplete),
             completion_percentage: perComplete,
             is_completed: isFinalCompleted,
-            completed_at_time:
-                Number(perComplete).toFixed(1) >= 100 ? Date.now() : null,
+            completed_at_time: Number(perComplete).toFixed(1) >= 100 ? Date.now() : null,
             passed_at_time: isPassed ? Date.now() : null,
             end_activity_time: Date.now(),
             total_page_no: totalPages,
